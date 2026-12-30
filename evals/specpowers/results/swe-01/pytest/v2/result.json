@@ -1,0 +1,13 @@
+{
+  "attempt": "attempt-1",
+  "elapsed": 244.2,
+  "usage": {
+    "input_tokens": 684212,
+    "cached_input_tokens": 643153,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 7616,
+    "reasoning_output_tokens": 1784
+  },
+  "status": "?? src/_pytest/_nodeid.py\n?? testing/test_nodeid_util.py\n",
+  "commands": 18
+}

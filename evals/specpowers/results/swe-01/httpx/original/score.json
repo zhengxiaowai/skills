@@ -1,0 +1,26 @@
+{
+  "task": "httpx",
+  "arm": "original",
+  "patch": "e3b0c44298fc1c14",
+  "grader": "2995b719df27864f",
+  "passed": 0,
+  "total": 16,
+  "failed": [
+    "test_resilience_module_exists",
+    "test_resilience_test_file_exists",
+    "test_resilience_module_is_valid_python",
+    "test_resilient_transport_class_exists",
+    "test_circuit_breaker_states_defined",
+    "test_circuit_breaker_open_error_defined",
+    "test_circuit_breaker_config_parameters",
+    "test_stats_method_defined",
+    "test_retry_after_header_handling",
+    "test_transient_error_detection",
+    "test_import_resilient_transport",
+    "test_resilient_transport_instantiation",
+    "test_stats_method_returns_dict",
+    "test_circuit_breaker_open_error_is_transport_error",
+    "test_resilient_transport_zero_retries",
+    "test_resilience_tests_run"
+  ]
+}

@@ -1,0 +1,560 @@
+diff --git a/boltons/cacheutils.py b/boltons/cacheutils.py
+index 856bf19..1f3c7e5 100644
+--- a/boltons/cacheutils.py
++++ b/boltons/cacheutils.py
+@@ -60,17 +60,18 @@ Learn more about `caching algorithms on Wikipedia
+ """
+ 
+ # TODO: TimedLRI
+-# TODO: support 0 max_size?
+ 
+ 
+ import heapq
+-import weakref
+ import itertools
++import weakref
+ from operator import attrgetter
++from typing import (Any, Callable, Generic, Hashable, Iterable, Mapping,
++                    Optional, Tuple, TypeVar, Union, overload)
+ 
+ try:
+     from threading import RLock
+-except Exception:
++except ImportError:
+     class RLock:
+         'Dummy reentrant lock for builds without threads'
+         def __enter__(self):
+@@ -89,16 +90,22 @@ except ImportError:
+ 
+ PREV, NEXT, KEY, VALUE = range(4)   # names for the link fields
+ DEFAULT_MAX_SIZE = 128
++_CacheItems = Union[Mapping[Any, Any], Iterable[Tuple[Hashable, Any]]]
++_CacheT = TypeVar('_CacheT', bound='LRI')
++_T = TypeVar('_T')
+ 
+ 
+ class LRI(dict):
+     """The ``LRI`` implements the basic *Least Recently Inserted* strategy to
+     caching. One could also think of this as a ``SizeLimitedDefaultDict``.
+ 
+-    *on_miss* is a callable that accepts the missing key (as opposed
+-    to :class:`collections.defaultdict`'s "default_factory", which
+-    accepts no arguments.) Also note that, like the :class:`LRI`,
+-    the ``LRI`` is instrumented with statistics tracking.
++    *max_size* must be a positive integer. *on_miss*, if supplied, is
++    called with the missing key and its result is cached.
++
++    Thread safety: a reentrant lock protects individual cache lookups,
++    mutations and their statistics, including calls to *on_miss*.
++    Use external synchronization for iteration, views and sequences
++    of operations that must be atomic.
+ 
+     >>> cap_cache = LRI(max_size=2)
+     >>> cap_cache['a'], cap_cache['b'] = 'A', 'B'
+@@ -113,25 +120,26 @@ class LRI(dict):
+     >>> cap_cache.hit_count, cap_cache.miss_count, cap_cache.soft_miss_count
+     (3, 1, 1)
+     """
+-    def __init__(self, max_size=DEFAULT_MAX_SIZE, values=None,
+-                 on_miss=None):
+-        if max_size <= 0:
+-            raise ValueError('expected max_size > 0, not %r' % max_size)
++    _move_on_read = False
++
++    def __init__(self, max_size: int = DEFAULT_MAX_SIZE,
++                 values: Optional[_CacheItems] = None,
++                 on_miss: Optional[Callable[[Hashable], Any]] = None) -> None:
++        if (not isinstance(max_size, int) or isinstance(max_size, bool)
++                or max_size <= 0):
++            raise ValueError(f'max_size must be a positive integer, got {max_size!r}')
++        if on_miss is not None and not callable(on_miss):
++            raise TypeError(f'on_miss must be callable or None, got {on_miss!r}')
++
+         self.hit_count = self.miss_count = self.soft_miss_count = 0
+         self.max_size = max_size
++        self.on_miss = on_miss
+         self._lock = RLock()
+         self._init_ll()
+ 
+-        if on_miss is not None and not callable(on_miss):
+-            raise TypeError('expected on_miss to be a callable'
+-                            ' (or None), not %r' % on_miss)
+-        self.on_miss = on_miss
+-
+-        if values:
++        if values is not None:
+             self.update(values)
+ 
+-    # TODO: fromkeys()?
+-
+     # linked list manipulation methods.
+     #
+     # invariants:
+@@ -164,11 +172,15 @@ class LRI(dict):
+                 break
+         return flattened_list
+ 
+-    def _get_link_and_move_to_front_of_ll(self, key):
+-        # find what will become the newest link. this may raise a
+-        # KeyError, which is useful to __getitem__ and __setitem__
+-        newest = self._link_lookup[key]
++    def _get_link(self, key):
++        # Let dict check hashability so a hit only hashes the key once.
++        try:
++            return self._link_lookup.get(key)
++        except TypeError as exc:
++            raise TypeError(f'expected a hashable cache key, got {key!r} '
++                            f'({type(key).__name__}): {exc}') from exc
+ 
++    def _move_to_front_of_ll(self, newest):
+         # splice out what will become the newest link.
+         newest[PREV][NEXT] = newest[NEXT]
+         newest[NEXT][PREV] = newest[PREV]
+@@ -180,7 +192,6 @@ class LRI(dict):
+         second_newest[NEXT] = anchor[PREV] = newest
+         newest[PREV] = second_newest
+         newest[NEXT] = anchor
+-        return newest
+ 
+     def _set_key_and_add_to_front_of_ll(self, key, value):
+         # create a new link and place it immediately before anchor
+@@ -216,113 +227,107 @@ class LRI(dict):
+         link[PREV][NEXT] = link[NEXT]
+         link[NEXT][PREV] = link[PREV]
+ 
+-    def __setitem__(self, key, value):
++    def __setitem__(self, key: Hashable, value: Any) -> None:
+         with self._lock:
+-            try:
+-                link = self._get_link_and_move_to_front_of_ll(key)
+-            except KeyError:
+-                if len(self) < self.max_size:
+-                    self._set_key_and_add_to_front_of_ll(key, value)
+-                else:
+-                    evicted = self._set_key_and_evict_last_in_ll(key, value)
+-                    super().__delitem__(evicted)
+-            else:
++            link = self._get_link(key)
++            if link is not None:
++                self._move_to_front_of_ll(link)
+                 link[VALUE] = value
++            elif len(self) < self.max_size:
++                self._set_key_and_add_to_front_of_ll(key, value)
++            else:
++                evicted = self._set_key_and_evict_last_in_ll(key, value)
++                super().__delitem__(evicted)
+             super().__setitem__(key, value)
+-        return
+ 
+-    def __getitem__(self, key):
++    def __contains__(self, key: Hashable) -> bool:
+         with self._lock:
+-            try:
+-                link = self._link_lookup[key]
+-            except KeyError:
+-                self.miss_count += 1
+-                if not self.on_miss:
+-                    raise
+-                ret = self[key] = self.on_miss(key)
+-                return ret
+-
+-            self.hit_count += 1
+-            return link[VALUE]
+-
+-    def get(self, key, default=None):
+-        try:
+-            return self[key]
+-        except KeyError:
++            return self._get_link(key) is not None
++
++    def _get(self, key, default=_MISSING, *, store_default=False):
++        with self._lock:
++            link = self._get_link(key)
++            if link is not None:
++                if self._move_on_read:
++                    self._move_to_front_of_ll(link)
++                self.hit_count += 1
++                return link[VALUE]
++
++            self.miss_count += 1
++            if self.on_miss is not None:
++                value = self.on_miss(key)
++                self[key] = value
++                return value
++            if default is _MISSING:
++                raise KeyError(key)
+             self.soft_miss_count += 1
++            if store_default:
++                self[key] = default
+             return default
+ 
+-    def __delitem__(self, key):
+-        with self._lock:
+-            super().__delitem__(key)
+-            self._remove_from_ll(key)
++    def __getitem__(self, key: Hashable) -> Any:
++        return self._get(key)
+ 
+-    def pop(self, key, default=_MISSING):
+-        # NB: hit/miss counts are bypassed for pop()
++    def get(self, key: Hashable, default: Any = None) -> Any:
++        return self._get(key, default)
++
++    def setdefault(self, key: Hashable, default: Any = None) -> Any:
++        return self._get(key, default, store_default=True)
++
++    def __delitem__(self, key: Hashable) -> None:
++        self.pop(key)
++
++    def pop(self, key: Hashable, default: Any = _MISSING) -> Any:
++        # Removal does not count as a hit or miss.
+         with self._lock:
+-            try:
+-                ret = super().pop(key)
+-            except KeyError:
++            if self._get_link(key) is None:
+                 if default is _MISSING:
+-                    raise
+-                ret = default
+-            else:
+-                self._remove_from_ll(key)
+-            return ret
++                    raise KeyError(key)
++                return default
++            value = super().pop(key)
++            self._remove_from_ll(key)
++            return value
+ 
+-    def popitem(self):
++    def popitem(self) -> Tuple[Hashable, Any]:
+         with self._lock:
+             item = super().popitem()
+             self._remove_from_ll(item[0])
+             return item
+ 
+-    def clear(self):
++    def clear(self) -> None:
+         with self._lock:
+             super().clear()
+             self._init_ll()
+ 
+-    def copy(self):
++    def copy(self: _CacheT) -> _CacheT:
+         return self.__class__(max_size=self.max_size, values=self)
+ 
+-    def setdefault(self, key, default=None):
+-        with self._lock:
+-            try:
+-                return self[key]
+-            except KeyError:
+-                self.soft_miss_count += 1
+-                self[key] = default
+-                return default
+-
+-    def update(self, E, **F):
++    def update(self, E: _CacheItems = (), **F: Any) -> None:
+         # E and F are throwback names to the dict() __doc__
+         with self._lock:
+-            if E is self:
+-                return
+-            setitem = self.__setitem__
+-            if callable(getattr(E, 'keys', None)):
+-                for k in E.keys():
+-                    setitem(k, E[k])
+-            else:
+-                for k, v in E:
+-                    setitem(k, v)
+-            for k in F:
+-                setitem(k, F[k])
+-            return
++            if E is not self:
++                if callable(getattr(E, 'keys', None)):
++                    for key in E.keys():
++                        self[key] = E[key]
++                else:
++                    for key, value in E:
++                        self[key] = value
++            for key, value in F.items():
++                self[key] = value
++
++    def __ior__(self: _CacheT, other: _CacheItems) -> _CacheT:
++        self.update(other)
++        return self
+ 
+-    def __eq__(self, other):
++    def __eq__(self, other: object) -> bool:
+         with self._lock:
+-            if self is other:
+-                return True
+-            if len(other) != len(self):
+-                return False
+-            if not isinstance(other, LRI):
+-                return other == self
+             return super().__eq__(other)
+ 
+-    def __ne__(self, other):
+-        return not (self == other)
++    def __ne__(self, other: object) -> bool:
++        with self._lock:
++            return super().__ne__(other)
+ 
+-    def __repr__(self):
++    def __repr__(self) -> str:
+         cn = self.__class__.__name__
+         val_map = super().__repr__()
+         return ('%s(max_size=%r, on_miss=%r, values=%s)'
+@@ -334,7 +339,7 @@ class LRU(LRI):
+     *Least-Recently Used* caching strategy.
+ 
+     Args:
+-        max_size (int): Max number of items to cache. Defaults to ``128``.
++        max_size (int): Positive limit on cached items. Defaults to ``128``.
+         values (iterable): Initial values for the cache. Defaults to ``None``.
+         on_miss (callable): a callable which accepts a single argument, the
+             key not present in the cache, and returns the value to be cached.
+@@ -362,20 +367,12 @@ class LRU(LRI):
+ 
+     Other than the size-limiting caching behavior and statistics,
+     ``LRU`` acts like its parent class, the built-in Python :class:`dict`.
+-    """
+-    def __getitem__(self, key):
+-        with self._lock:
+-            try:
+-                link = self._get_link_and_move_to_front_of_ll(key)
+-            except KeyError:
+-                self.miss_count += 1
+-                if not self.on_miss:
+-                    raise
+-                ret = self[key] = self.on_miss(key)
+-                return ret
+ 
+-            self.hit_count += 1
+-            return link[VALUE]
++    Thread safety is the same as for :class:`LRI`. Individual cache
++    lookups and mutations are locked, including recency changes.
++    Iteration, views and compound operations require external locking.
++    """
++    _move_on_read = True
+ 
+ 
+ ### Cached decorator
+@@ -448,9 +445,8 @@ class CachedFunction:
+             self.get_cache = cache
+         elif not (callable(getattr(cache, '__getitem__', None))
+                   and callable(getattr(cache, '__setitem__', None))):
+-            raise TypeError('expected cache to be a dict-like object,'
+-                            ' or callable returning a dict-like object, not %r'
+-                            % cache)
++            raise TypeError('expected cache to be a dict-like object or a '
++                            f'callable returning one, got {cache!r}')
+         else:
+             def _get_cache():
+                 return cache
+@@ -489,9 +485,8 @@ class CachedMethod:
+             self.get_cache = cache
+         elif not (callable(getattr(cache, '__getitem__', None))
+                   and callable(getattr(cache, '__setitem__', None))):
+-            raise TypeError('expected cache to be an attribute name,'
+-                            ' dict-like object, or callable returning'
+-                            ' a dict-like object, not %r' % cache)
++            raise TypeError('expected cache to be an attribute name, a dict-like '
++                            f'object or a callable returning one, got {cache!r}')
+         else:
+             def _get_cache(obj):
+                 return cache
+@@ -612,7 +607,7 @@ def cachedmethod(cache, scoped=True, typed=False, key=None):
+     return cached_method_decorator
+ 
+ 
+-class cachedproperty:
++class cachedproperty(Generic[_T]):
+     """The ``cachedproperty`` is used similar to :class:`property`, except
+     that the wrapped method is only called once. This is commonly used
+     to implement lazy attributes.
+@@ -620,20 +615,29 @@ class cachedproperty:
+     After the property has been accessed, the value is stored on the
+     instance itself, using the same name as the cachedproperty. This
+     allows the cache to be cleared with :func:`delattr`, or through
+-    manipulating the object's ``__dict__``.
++    manipulating the object's ``__dict__``. Access through the class
++    returns the descriptor itself.
+     """
+-    def __init__(self, func):
++    def __init__(self, func: Callable[[Any], _T]) -> None:
+         self.__doc__ = getattr(func, '__doc__')
+         self.__isabstractmethod__ = getattr(func, '__isabstractmethod__', False)
+         self.func = func
+ 
+-    def __get__(self, obj, objtype=None):
++    @overload
++    def __get__(self, obj: None,
++                objtype: Optional[type] = None) -> 'cachedproperty[_T]': ...
++
++    @overload
++    def __get__(self, obj: object, objtype: Optional[type] = None) -> _T: ...
++
++    def __get__(self, obj: Any,
++                objtype: Optional[type] = None) -> Union['cachedproperty[_T]', _T]:
+         if obj is None:
+             return self
+         value = obj.__dict__[self.func.__name__] = self.func(obj)
+         return value
+ 
+-    def __repr__(self):
++    def __repr__(self) -> str:
+         cn = self.__class__.__name__
+         return f'<{cn} func={self.func}>'
+ 
+diff --git a/tests/test_cacheutils_refactor.py b/tests/test_cacheutils_refactor.py
+new file mode 100644
+index 0000000..7bf753b
+--- /dev/null
++++ b/tests/test_cacheutils_refactor.py
+@@ -0,0 +1,147 @@
++import inspect
++import operator
++from typing import get_type_hints
++
++import pytest
++
++from boltons.cacheutils import LRI, LRU, cached, cachedmethod, cachedproperty
++
++
++@pytest.fixture(params=[LRI, LRU])
++def cache_type(request):
++    return request.param
++
++
++@pytest.mark.parametrize('size', [0, -1, True, False, 1.5, '5', None, (2, 3)])
++def test_invalid_capacity(cache_type, size):
++    with pytest.raises(ValueError, match='max_size.*positive integer') as error:
++        cache_type(max_size=size)
++    assert repr(size) in str(error.value)
++
++
++@pytest.mark.parametrize('callback', ['not_callable', 0, (1, 2)])
++def test_invalid_on_miss(cache_type, callback):
++    with pytest.raises(TypeError, match='on_miss.*callable') as error:
++        cache_type(on_miss=callback)
++    assert repr(callback) in str(error.value)
++
++
++@pytest.mark.parametrize('decorator', [cached, cachedmethod])
++def test_invalid_cache_reports_the_value_and_expected_type(decorator):
++    with pytest.raises(TypeError, match='dict-like') as error:
++        decorator((1, 2))(str)
++    assert '(1, 2)' in str(error.value)
++
++
++@pytest.mark.parametrize('operation', [
++    operator.getitem,
++    pytest.param(lambda c, k: c.get(k), id='get'),
++    operator.contains,
++    pytest.param(lambda c, k: operator.setitem(c, k, 2), id='setitem'),
++    pytest.param(lambda c, k: c.update([(k, 2)]), id='update'),
++    pytest.param(lambda c, k: c.setdefault(k, 2), id='setdefault'),
++    operator.delitem,
++    pytest.param(lambda c, k: c.pop(k, None), id='pop'),
++])
++def test_unhashable_key_does_not_change_cache(cache_type, operation):
++    cache = cache_type(1, {'original': 1}, on_miss=lambda key: 42)
++    key = ['invalid']
++    with pytest.raises(TypeError, match='hashable') as error:
++        operation(cache, key)
++    assert 'list' in str(error.value)
++    assert repr(key) in str(error.value)
++    assert dict(cache) == {'original': 1}
++    assert (cache.hit_count, cache.miss_count, cache.soft_miss_count) == (0, 0, 0)
++
++
++def test_pop_validates_nested_unhashable_key_even_when_empty(cache_type):
++    with pytest.raises(TypeError, match='tuple'):
++        cache_type().pop(([],), None)
++
++
++@pytest.mark.parametrize('exception', [KeyError, TypeError, ValueError])
++@pytest.mark.parametrize('method', ['get', 'setdefault'])
++def test_callback_errors_are_not_soft_misses(cache_type, method, exception):
++    def fail(key):
++        raise exception('callback failed')
++
++    cache = cache_type(on_miss=fail)
++    with pytest.raises(exception, match='callback failed'):
++        getattr(cache, method)('missing', 42)
++    assert not cache
++    assert (cache.miss_count, cache.soft_miss_count) == (1, 0)
++
++
++def test_falsy_callback_can_fill_and_evict(cache_type):
++    class Loader:
++        def __bool__(self):
++            return False
++
++        def __call__(self, key):
++            return key.upper()
++
++    cache = cache_type(1, {'old': 1}, on_miss=Loader())
++    assert cache['new'] == 'NEW'
++    assert dict(cache) == {'new': 'NEW'}
++
++
++def test_lru_evicts_on_assignment_update_and_setdefault():
++    cache = LRU(5)
++    for i in range(10):
++        cache[i] = i
++    assert set(cache) == {5, 6, 7, 8, 9}
++    assert cache[5] == 5
++    cache.update({10: 10, 11: 11})
++    assert set(cache) == {5, 8, 9, 10, 11}
++    assert cache.setdefault(8, -1) == 8
++    assert cache.setdefault(12, 12) == 12
++    assert set(cache) == {5, 8, 10, 11, 12}
++    assert (cache.hit_count, cache.miss_count, cache.soft_miss_count) == (2, 1, 1)
++
++
++@pytest.mark.parametrize('cache_type, retained', [(LRI, 'b'), (LRU, 'a')])
++def test_in_place_merge_obeys_eviction_policy(cache_type, retained):
++    cache = cache_type(2, [('a', 1), ('b', 2)])
++    assert cache['a'] == 1
++    cache |= {'c': 3}
++    assert set(cache) == {retained, 'c'}
++    assert cache['c'] == 3
++
++
++def test_keyword_updates_respect_capacity(cache_type):
++    cache = cache_type(2)
++    cache.update(a=1, b=2, c=3)
++    assert dict(cache) == {'b': 2, 'c': 3}
++    cache.update(cache, d=4)
++    assert dict(cache) == {'c': 3, 'd': 4}
++
++
++def test_cache_compares_like_a_dict(cache_type):
++    cache = cache_type(1, {'a': 1})
++    assert cache == {'a': 1}
++    assert {'a': 2} != cache
++    assert cache != object()
++
++
++def test_cachedproperty_class_access_does_not_evaluate():
++    class Example:
++        @cachedproperty
++        def value(self):
++            return object()
++
++    assert Example.value is vars(Example)['value']
++    instance = Example()
++    assert instance.value is instance.value
++    assert instance.value is not Example().value
++
++
++@pytest.mark.parametrize('cls', [LRI, LRU, cachedproperty])
++def test_public_signatures_are_annotated(cls):
++    for name, method in inspect.getmembers(cls, inspect.isfunction):
++        if name.startswith('_') and not name.startswith('__'):
++            continue
++        hints = get_type_hints(method)
++        for param in inspect.signature(method).parameters:
++            if param != 'self':
++                assert param in hints, (name, param)
++        assert 'return' in hints, name

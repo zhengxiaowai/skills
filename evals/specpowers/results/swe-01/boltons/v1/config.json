@@ -1,0 +1,24 @@
+{
+  "benchmark": "4d3450d9216a590a8726fcb3604b5143daca776b",
+  "task": "boltons",
+  "commit": "207651ee6055aabd0d9cdeac2e00140cdc208d44",
+  "arm": "v1",
+  "requirement": "2196953e32b9a454",
+  "grader": "7ca6e767e1044563",
+  "policy": "af7cdb6e6e1531d9",
+  "prompt": "80194d808316154d",
+  "cli": "codex-cli 0.180.0",
+  "model": "gpt-6.3-astra",
+  "effort": "high",
+  "flags": [
+    "--ephemeral",
+    "--ignore-user-config",
+    "--no-read-memories",
+    "--no-subagents",
+    "--web-search",
+    "disabled",
+    "--sandbox",
+    "workspace-write",
+    "--json"
+  ]
+}

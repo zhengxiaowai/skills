@@ -1,0 +1,9 @@
+{
+  "task": "pytest",
+  "arm": "base",
+  "patch": "e2b9274983dbcd94",
+  "grader": "9358058c16b0536b",
+  "passed": 22,
+  "total": 22,
+  "failed": []
+}

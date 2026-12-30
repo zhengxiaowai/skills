@@ -1,0 +1,2 @@
+# Unified diffs use a single space for empty context lines. Preserve their exact bytes.
+*.patch -text whitespace=-blank-at-eol

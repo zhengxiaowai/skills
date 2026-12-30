@@ -1,0 +1,32 @@
+{
+  "task": "pytest",
+  "arm": "original",
+  "patch": "e3b0c44298fc1c14",
+  "grader": "9358058c16b0536b",
+  "passed": 0,
+  "total": 22,
+  "failed": [
+    "test_l1_module_file_exists",
+    "test_l1_test_module_exists",
+    "test_l1_exports_four_public_callables",
+    "test_l1_module_is_dependency_free",
+    "test_l2_split_nodeid_basic",
+    "test_l2_split_nodeid_no_segments",
+    "test_l2_split_nodeid_preserves_whitespace",
+    "test_l2_split_nodeid_empty_segment_raises",
+    "test_l2_split_nodeid_empty_string_raises",
+    "test_l2_parametrize_id_present_and_absent",
+    "test_l2_parametrize_id_empty_brackets_distinct_from_none",
+    "test_l2_parametrize_id_unmatched_and_nested",
+    "test_l2_base_name_variants",
+    "test_l2_normalize_backslash_to_sep",
+    "test_l2_normalize_collapse_dot_and_dupsep",
+    "test_l2_normalize_dotdot_preserved",
+    "test_l2_normalize_custom_sep_replaces_both_slashes",
+    "test_l2_normalize_leaves_name_segments_untouched",
+    "test_l2_normalize_is_idempotent_on_clean_ids",
+    "test_l2_base_name_parametrize_id_reconstruct_segment",
+    "test_l2_split_then_normalize_roundtrip_consistency",
+    "test_l2_native_pytest_suite_passes"
+  ]
+}

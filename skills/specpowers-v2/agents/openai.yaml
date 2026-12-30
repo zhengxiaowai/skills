@@ -1,0 +1,4 @@
+interface:
+  display_name: "SpecPowers V2"
+  short_description: "Develop and verify changes against real requirements"
+  default_prompt: "Use $specpowers-v2 to implement this change, check its behavior against the requirements, and record the evidence."

@@ -1,0 +1,23 @@
+{
+  "suite": "886cee47900b7239",
+  "runner": "26c93befdefcdae5",
+  "model": "gpt-6.3-astra",
+  "effort": "low",
+  "flags": [
+    "--skip-git-repo-check",
+    "--ephemeral",
+    "--ignore-user-config",
+    "--no-read-memories",
+    "--no-subagents",
+    "--web-search",
+    "disabled",
+    "--sandbox",
+    "read-only",
+    "--json"
+  ],
+  "cli": "codex-cli 0.180.0",
+  "policies": {
+    "base": "44136fa355b3678a",
+    "v1": "af7cdb6e6e1531d9"
+  }
+}

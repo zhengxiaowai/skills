@@ -1,0 +1,213 @@
+diff --git a/src/_pytest/_nodeid.py b/src/_pytest/_nodeid.py
+new file mode 100644
+index 00000000..eb8b0667
+--- /dev/null
++++ b/src/_pytest/_nodeid.py
+@@ -0,0 +1,54 @@
++"""Parse pytest node IDs and normalize their paths."""
++
++from __future__ import annotations
++
++__all__ = ("split_nodeid", "parametrize_id", "base_name", "normalize_nodeid")
++
++
++def split_nodeid(nodeid: str) -> tuple[str, list[str]]:
++    """Split a node ID into its path and nonempty name segments."""
++    path, *names = nodeid.split("::")
++    if not path or "" in names:
++        raise ValueError(f"Empty segment in node ID '{nodeid}'")
++    return path, names
++
++
++def _parametrize_start(segment: str) -> int | None:
++    """Find the opening bracket paired with the final closing bracket."""
++    if not segment.endswith("]"):
++        return None
++
++    depth = 0
++    for index in reversed(range(len(segment))):
++        if segment[index] == "]":
++            depth += 1
++        elif segment[index] == "[":
++            depth -= 1
++            if depth == 0:
++                return index
++    return None
++
++
++def parametrize_id(segment: str) -> str | None:
++    """Return the trailing parametrization ID, including an empty ID if present."""
++    start = _parametrize_start(segment)
++    return None if start is None else segment[start + 1 : -1]
++
++
++def base_name(segment: str) -> str:
++    """Return the name without its trailing parametrization."""
++    start = _parametrize_start(segment)
++    return segment[:start]
++
++
++def normalize_nodeid(nodeid: str, *, sep: str = "/") -> str:
++    """Normalize only the path of a node ID, preserving parent directories."""
++    path, names = split_nodeid(nodeid)
++    path = path.replace("\\", "/")
++    parts = [part for part in path.split("/") if part not in ("", ".")]
++    normalized = sep.join(parts)
++    if path.startswith("/"):
++        normalized = sep + normalized
++    elif not parts:
++        normalized = "."
++    return "::".join([normalized, *names])
+diff --git a/testing/test_nodeid_util.py b/testing/test_nodeid_util.py
+new file mode 100644
+index 00000000..bfb9a9bb
+--- /dev/null
++++ b/testing/test_nodeid_util.py
+@@ -0,0 +1,147 @@
++from __future__ import annotations
++
++import ast
++from collections.abc import Callable
++import inspect
++import sys
++
++from _pytest import _nodeid
++import pytest
++
++
++def test_public_callables() -> None:
++    assert {
++        name
++        for name, value in vars(_nodeid).items()
++        if callable(value) and not name.startswith("_")
++    } == {"split_nodeid", "parametrize_id", "base_name", "normalize_nodeid"}
++
++
++def test_imports_only_standard_library() -> None:
++    tree = ast.parse(inspect.getsource(_nodeid))
++    for node in ast.walk(tree):
++        if isinstance(node, ast.Import):
++            for alias in node.names:
++                assert alias.name.partition(".")[0] in sys.stdlib_module_names
++        elif isinstance(node, ast.ImportFrom):
++            assert node.level == 0
++            assert node.module is not None
++            assert node.module.partition(".")[0] in sys.stdlib_module_names
++
++
++def test_repeatable_without_output(capsys: pytest.CaptureFixture[str]) -> None:
++    for _ in range(2):
++        normalized = _nodeid.normalize_nodeid(r"pkg\test.py::f[x]")
++        path, names = _nodeid.split_nodeid(normalized)
++        assert (path, names) == ("pkg/test.py", ["f[x]"])
++        assert _nodeid.base_name(names[0]) == "f"
++        assert _nodeid.parametrize_id(names[0]) == "x"
++    assert capsys.readouterr() == ("", "")
++
++
++@pytest.mark.parametrize(
++    ("nodeid", "path", "names"),
++    [
++        ("tests/test_app.py", "tests/test_app.py", []),
++        (
++            "tests/test_app.py::TestClass::test_method",
++            "tests/test_app.py",
++            ["TestClass", "test_method"],
++        ),
++        (r"a\b.py:: test with spaces :: x ", r"a\b.py", [" test with spaces ", " x "]),
++        ("a.py:: ::t[one:two]", "a.py", [" ", "t[one:two]"]),
++    ],
++)
++def test_split_nodeid(nodeid: str, path: str, names: list[str]) -> None:
++    assert _nodeid.split_nodeid(nodeid) == (path, names)
++
++
++def test_split_nodeid_returns_independent_lists() -> None:
++    _, names = _nodeid.split_nodeid("a.py::t")
++    names.append("changed")
++    assert _nodeid.split_nodeid("a.py::t") == ("a.py", ["t"])
++
++
++@pytest.mark.parametrize(
++    "nodeid",
++    ["", "::t", "a.py::", "a.py::::b", "a.py::C::::t", "a.py::C::", r"dir\a.py::"],
++)
++@pytest.mark.parametrize("parse", [_nodeid.split_nodeid, _nodeid.normalize_nodeid])
++def test_empty_segments_raise_value_error(
++    parse: Callable[[str], object], nodeid: str
++) -> None:
++    with pytest.raises(ValueError) as exc:
++        parse(nodeid)
++    message = str(exc.value)
++    assert message
++    assert nodeid in message
++
++
++@pytest.mark.parametrize(
++    "segment",
++    ["test_method", "test_method[oops", "t]", "t[x]]", "t[x]suffix", "t[x] ", "t[x]\n"],
++)
++def test_no_trailing_parametrization(segment: str) -> None:
++    assert _nodeid.parametrize_id(segment) is None
++    assert _nodeid.base_name(segment) == segment
++
++
++@pytest.mark.parametrize(
++    ("segment", "base", "param"),
++    [
++        ("test_method[param-1]", "test_method", "param-1"),
++        ("test_method[]", "test_method", ""),
++        ("[x]", "", "x"),
++        ("[]", "", ""),
++        ("t[a[b]c]", "t", "a[b]c"),
++        ("case[[x][y]]", "case", "[x][y]"),
++        ("t[a][b]", "t[a]", "b"),
++        ("case[ ü / . ]", "case", " ü / . "),
++    ],
++)
++def test_trailing_parametrization(segment: str, base: str, param: str) -> None:
++    name = _nodeid.base_name(segment)
++    param_id = _nodeid.parametrize_id(segment)
++    assert name == base
++    assert param_id == param
++    assert name + "[" + param_id + "]" == segment
++
++
++@pytest.mark.parametrize(
++    ("nodeid", "expected"),
++    [
++        (r"a\b.py::t", "a/b.py::t"),
++        ("a/./b//c.py::t", "a/b/c.py::t"),
++        ("././dir/./file.py", "dir/file.py"),
++        ("a///b//file.py", "a/b/file.py"),
++        ("../a/../b.py::t", "../a/../b.py::t"),
++        ("//root///.hidden/./test.py", "/root/.hidden/test.py"),
++        ("./", "."),
++    ],
++)
++def test_normalize_nodeid(nodeid: str, expected: str) -> None:
++    assert _nodeid.normalize_nodeid(nodeid) == expected
++
++
++@pytest.mark.parametrize("sep", ["/", "\\", "|"])
++def test_normalize_only_path(sep: str) -> None:
++    names = r"::A/./B\C::test.x[dir//a\..\b]"
++    nodeid = r".\src/tests\\./../test.py" + names
++    expected = sep.join(["src", "tests", "..", "test.py"]) + names
++    assert _nodeid.normalize_nodeid(nodeid, sep=sep) == expected
++
++
++def test_separator_is_keyword_only() -> None:
++    with pytest.raises(TypeError):
++        _nodeid.normalize_nodeid("a/b.py", "|")  # type: ignore[misc]
++
++
++@pytest.mark.parametrize(
++    "nodeid",
++    ["file.py", "tests/test_app.py::TestClass::test_method[param-1]", "a.py::t[]"],
++)
++def test_clean_nodeid_round_trip(nodeid: str) -> None:
++    normalized = _nodeid.normalize_nodeid(nodeid)
++    assert normalized == nodeid
++    path, names = _nodeid.split_nodeid(normalized)
++    assert "::".join([path, *names]) == nodeid

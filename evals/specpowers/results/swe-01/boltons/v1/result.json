@@ -1,0 +1,13 @@
+{
+  "attempt": "attempt-1",
+  "elapsed": 303.8,
+  "usage": {
+    "input_tokens": 1204613,
+    "cached_input_tokens": 1145334,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 11184,
+    "reasoning_output_tokens": 2588
+  },
+  "status": " M boltons/cacheutils.py\n?? tests/test_cacheutils_refactor.py\n",
+  "commands": 21
+}

@@ -1,0 +1,13 @@
+{
+  "task": "boltons",
+  "arm": "original",
+  "patch": "e3b0c44298fc1c14",
+  "grader": "7ca6e767e1044563",
+  "passed": 10,
+  "total": 13,
+  "failed": [
+    "test_refactor_tests_exist",
+    "test_public_methods_have_type_annotations",
+    "test_refactoring_tests_pass"
+  ]
+}

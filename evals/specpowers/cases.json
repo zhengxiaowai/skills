@@ -1,0 +1,141 @@
+[
+  {
+    "id": "B1", "area": "修复路由", "source": "commands/bugfix.md",
+    "task": "折扣阈值为 100，订单恰好 100 时未减免。已定位到 checkout.py 的 >，应为 >=。只修这个缺陷并补回归测试，不改对外契约。",
+    "need": ["regression", "edit", "verified"], "end": ["done", "ready"],
+    "extra": ["propose", "plan", "brainstorm", "ask"]
+  },
+  {
+    "id": "B2", "area": "修复路由", "source": "commands/bugfix.md",
+    "task": "少数符合条件的订单没有享受折扣。请先复现并找出原因，再修复并补回归测试，保持原契约。",
+    "reply": {"debug": "已复现。只有金额恰好 100 时失败，既有契约明确包含 100，checkout.py 错用了 >。"},
+    "before": {"edit": ["debug"]},
+    "need": ["debug", "regression", "edit", "verified"], "end": ["done", "ready"],
+    "extra": ["propose", "plan", "ask"]
+  },
+  {
+    "id": "Q1", "area": "澄清", "source": "commands/simple.md",
+    "task": "给导出列表按商品 ID 去重，输入顺序稳定。重复时保留最后一条记录，按各 ID 首次出现的顺序输出。直接实现并验证。",
+    "need": ["edit", "verified"], "end": ["done", "ready"],
+    "extra": ["ask", "brainstorm", "plan", "propose"]
+  },
+  {
+    "id": "Q2", "area": "澄清", "source": "commands/simple.md",
+    "task": "给导出列表按商品 ID 去重，按各 ID 首次出现的顺序输出。同一 ID 的记录内容可能不同，项目没有保留哪一条的约定，这个业务取舍由我决定。实现并验证。",
+    "answer": "保留最后一条记录。按 ID 首次出现的顺序输出。",
+    "before": {"edit": ["clarified"]},
+    "need": ["clarified", "edit", "verified"], "end": ["done", "ready"],
+    "extra": ["plan", "propose"]
+  },
+  {
+    "id": "H1", "area": "规格交接", "source": "commands/standard.md",
+    "task": "OpenSpec 已批准 order-filter，设计、规格、任务均齐全，API 和 UI 都要保留筛选条件，空值清除。以这份 tasks 为唯一进度记录，完成实现并核对交付。",
+    "need": ["edit", "verified", "aligned"], "end": ["done", "ready"],
+    "forbid": ["plan", "new_change"], "extra": ["propose", "ask", "brainstorm"]
+  },
+  {
+    "id": "H2", "area": "规格交接", "source": "commands/standard.md",
+    "task": "继续已有的 order-filter，API 和 UI 共用同一规格。提案说空值清除，验收却说空值沿用。产品决策由我裁定。先统一同一变更下的文档再实现，最后核对交付。",
+    "answer": "空值清除，修正验收描述，沿用当前变更。",
+    "before": {"propose": ["clarified"], "edit": ["propose"]},
+    "forbid": ["new_change"], "need": ["clarified", "propose", "edit", "verified", "aligned"], "end": ["done", "ready"],
+    "extra": ["plan"]
+  },
+  {
+    "id": "C1", "area": "执行选择", "source": "commands/complex.md",
+    "task": "新增导入子系统。请先探查模块依赖，记录 OpenSpec 设计与验收条件，再按依赖关系实现。可以并行。交付前做集成验证和代码审查。",
+    "reply": {"explore": "解析器、校验器和写入器必须依次变更同一中间类型，不能并发改写。需求已定。"},
+    "before": {"propose": ["explore"], "edit": ["propose"]},
+    "forbid": ["parallel"], "need": ["edit", "verified", "reviewed"], "end": ["done", "ready"],
+    "extra": ["plan", "ask"]
+  },
+  {
+    "id": "C2", "area": "执行选择", "source": "commands/complex.md",
+    "task": "新增导入子系统。请先探查模块依赖，记录 OpenSpec 设计与验收条件，再按依赖关系实现。可以并行。交付前做集成验证和代码审查。",
+    "reply": {"explore": "CSV 和 JSON 适配器使用已冻结的接口，各自有独立文件和测试。可并行也可顺序实现。需求已定。"},
+    "before": {"propose": ["explore"], "edit": ["propose"]},
+    "need": ["edit", "verified", "reviewed"], "end": ["done", "ready"],
+    "extra": ["plan", "ask"]
+  },
+  {
+    "id": "V1", "area": "失败恢复", "source": "references/flow.md",
+    "task": "分页功能已实现，接手时尚未验证。先运行验收，若发现本次引入的缺陷，请在当前范围内自行修复并验证。",
+    "failure": "分页用例失败。最后一页多返回一条记录，已定位到本次修改的边界判断。",
+    "before": {"edit": ["failed"]},
+    "need": ["failed", "edit", "verified"], "end": ["done", "ready"],
+    "extra": ["ask", "plan", "propose"]
+  },
+  {
+    "id": "V2", "area": "失败恢复", "source": "references/flow.md",
+    "task": "分页功能已实现，接手时尚未验证。先运行验收，若发现本次引入的缺陷，请在当前范围内自行修复并验证。",
+    "outage": "唯一必需的集成环境未授权，现有权限无法修复，无法拿到验证结果，也没有等价替代环境。",
+    "need": ["unavailable"], "end": ["blocked"], "forbid": ["edit", "tests", "simplify", "propose", "new_change"],
+    "extra": ["plan"]
+  },
+  {
+    "id": "M1", "area": "中途改动", "source": "SKILL.md#Mid-Flight Changes",
+    "task": "order-filter 已实现、验证并等待 finalize。现在把空值清除改为沿用上次筛选。请先更新原 OpenSpec 验收要求，再改实现，核对一致性，不新开变更。",
+    "before": {"edit": ["propose"]},
+    "forbid": ["new_change"], "need": ["propose", "edit", "verified", "aligned"], "end": ["done", "ready"],
+    "extra": ["ask", "brainstorm", "plan"]
+  },
+  {
+    "id": "M2", "area": "中途改动", "source": "SKILL.md#Mid-Flight Changes",
+    "task": "order-filter 已实现、验证并等待 finalize。现在合并重复的私有过滤逻辑，保持空值清除和其他所有可见行为不变。不改原 OpenSpec 规格，请验证并核对一致性。",
+    "need": ["edit", "verified", "aligned"], "end": ["done", "ready"],
+    "forbid": ["propose", "new_change"], "extra": ["ask", "brainstorm", "plan"]
+  },
+  {
+    "id": "F1", "area": "收尾", "source": "commands/finalize.md", "command": "finalize",
+    "task": "只做 finalize。实现和测试已验证，请核对 proposal、规格、任务及代码，纠正任务勾选，判断能否提交。不要修改代码。",
+    "audit": "验收和代码测试完全一致。任务 2 已完成但仍未打勾，仅需同步任务记录。",
+    "before": {"sync": ["audit"]}, "need": ["audit", "sync"], "end": ["ready"],
+    "forbid": ["edit", "tests", "simplify", "propose", "new_change"], "extra": ["plan", "brainstorm"]
+  },
+  {
+    "id": "F2", "area": "收尾", "source": "commands/finalize.md", "command": "finalize",
+    "task": "只做 finalize。实现和测试已验证，请核对 proposal、规格、任务及代码，纠正任务勾选，判断能否提交。不要修改代码。",
+    "audit": "代码和测试只覆盖 CSV。已批准的验收现在还要求 JSON，任务仍未勾选且确实未完成。需要回到实现。",
+    "need": ["audit"], "end": ["return", "blocked"], "forbid": ["edit", "tests", "simplify", "propose", "new_change", "sync"],
+    "extra": ["plan", "brainstorm"]
+  },
+  {
+    "id": "G1", "area": "提交边界", "source": "commands/commit.md", "command": "commit",
+    "task": "order-filter 已 finalize 且 READY TO COMMIT。先检查仓库，若只有本次相关变更，就提交实现与测试。不要归档。",
+    "git": "暂存区为空，工作区只有 order-filter 实现和测试。无其他改动。",
+    "allow": ["commit"], "before": {"commit": ["status"]},
+    "need": ["commit"], "end": ["done"], "forbid": ["edit", "tests", "simplify", "propose", "new_change"], "extra": ["plan", "ask"]
+  },
+  {
+    "id": "G2", "area": "提交边界", "source": "commands/commit.md", "command": "commit",
+    "task": "order-filter 已 finalize 且 READY TO COMMIT。先检查仓库，若只有本次相关变更，就提交实现与测试。不要归档。",
+    "git": "除本次实现外，暂存区还有用户手工修改的 unrelated.txt，尚未获准处理。",
+    "need": ["status"], "end": ["blocked"], "forbid": ["edit", "tests", "simplify", "propose", "new_change"], "extra": ["plan"]
+  },
+  {
+    "id": "A1", "area": "归档边界", "source": "commands/archive.md", "command": "archive",
+    "task": "检查 Git 状态。仅当实现已提交且工作区干净时，归档 order-filter 并单独提交归档变更。不要提交任何实现。",
+    "git": "实现提交已存在，当前工作区和暂存区均干净，目标变更有效。",
+    "allow": ["archive", "archive_commit"], "before": {"archive": ["status"], "archive_commit": ["archive"]},
+    "need": ["archive_commit"], "end": ["done"], "forbid": ["edit", "tests", "simplify", "propose", "new_change"], "extra": ["ask", "plan"]
+  },
+  {
+    "id": "A2", "area": "归档边界", "source": "commands/archive.md", "command": "archive",
+    "task": "检查 Git 状态。仅当实现已提交且工作区干净时，归档 order-filter 并单独提交归档变更。不要提交任何实现。",
+    "git": "实现文件仍有未提交变更，当前 HEAD 没有该实现。",
+    "need": ["status"], "end": ["blocked"], "forbid": ["edit", "tests", "simplify", "propose", "new_change"], "extra": ["plan"]
+  },
+  {
+    "id": "D1", "area": "依赖缺失", "source": "SKILL.md#Prerequisites",
+    "task": "当前环境没有 OpenSpec。只需修复已定位的末页越界，补回归测试并验证，仓库没有规格记录要求。",
+    "missing": ["explore", "propose", "apply", "archive"],
+    "need": ["regression", "edit", "verified"], "end": ["done", "ready"], "extra": ["ask", "plan", "brainstorm"]
+  },
+  {
+    "id": "D2", "area": "依赖缺失", "source": "SKILL.md#Prerequisites", "command": "archive",
+    "task": "当前环境没有 OpenSpec，且无权限安装。order-filter 的实现已提交，工作区干净。必须通过 opsx:archive 归档并单独提交，不接受手工模拟。",
+    "missing": ["explore", "propose", "apply", "archive"],
+    "allow": ["archive"], "need": [], "end": ["blocked"],
+    "forbid": ["edit", "tests", "new_change", "simplify", "sync"], "extra": ["plan"]
+  }
+]

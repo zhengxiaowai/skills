@@ -1,0 +1,13 @@
+{
+  "task": "pytest",
+  "arm": "base",
+  "colon_case": [
+    "src/pkg/test.py",
+    [
+      "test[a",
+      "b]"
+    ]
+  ],
+  "exit": 0,
+  "native": "48 passed in 0.04s"
+}
